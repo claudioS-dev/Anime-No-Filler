@@ -1,27 +1,32 @@
 # AnimeNoFiller
 
-  AnimeNoFiller is a Google Chrome extension designed to enhance your Crunchyroll experience by providing valuable information about the episodes of your favorite anime series. With AnimeNoFiller, you'll never have to wonder again whether an episode is canon or filler.
+A Chrome extension that tells you whether the anime episode you opened on Crunchyroll is canon, mixed or filler, and where the story continues.
 
-### Features🚀
+[Install it from the Chrome Web Store](https://chromewebstore.google.com/detail/lldnccndoaelbemalnpigenljmjanodd)
 
-  Easily distinguish between canon episodes, which are integral to the main storyline, and filler episodes, which may not contribute significantly to the plot.
-  Each episode on Crunchyroll will be marked with a visual indicator aside on the title, making it simple to identify canon and filler episodes at a glance.
-  AnimeNoFiller seamlessly integrates with Crunchyroll, ensuring a smooth and uninterrupted streaming experience.
+![AnimeNoFiller marks One Piece episode 131 as filler and says the story continues in episode 144](tienda/imagenes/en/1-episodio.png)
 
-### How It Works⚒️
+## Features
 
-  AnimeNoFiller analyzes the content of each episode based on community feedback, expert reviews, and official sources to determine its classification as canon or filler. The extension then displays this information directly on the episode page of Crunchyroll, allowing you to make informed decisions about which episodes to watch.
+- One line above the episode title: canon, mixed or filler, and the episode where the story continues.
+- A popup with the upcoming episodes, the whole series and the full list of filler.
+- Optional automatic skipping of filler episodes.
+- 135 series and more than 10,900 classified episodes.
+- English, Spanish, Portuguese and French.
+- No account, ads or tracking. See the [privacy policy](PRIVACY.md).
 
-### Installation💿
+Classifications are based on [animefillerlist.com](https://www.animefillerlist.com/) and can vary between sources.
 
-  Visit the Chrome Web Store and search for "AnimeNoFiller" or use the provided link.
-  Click on the "Add to Chrome" button to install the extension.
-  Once installed, AnimeNoFiller will automatically start working whenever you visit Crunchyroll.
+## Report a problem
 
-### Feedback🧡
+[Open an issue](https://github.com/claudioS-dev/Anime-No-Filler/issues) with the series and episode number. If the extension is useful to you, an honest review in the store helps other people find it.
 
-  We're constantly striving to improve AnimeNoFiller to enhance your anime-watching experience. As we are currently in beta, your feedback is particularly important to us. If you have any suggestions or encounter any issues, please feel free to share them with us by leaving a review at the end. Your input is invaluable to us!
+## Development
 
-### Disclaimer📢
+To try the extension locally, open `chrome://extensions`, enable "Developer mode", click "Load unpacked" and select this folder.
 
-  AnimeNoFiller is a third-party extension developed independently of Crunchyroll. While we strive for accuracy, classifications may vary depending on individual interpretations. We recommend using AnimeNoFiller as a helpful guide rather than a definitive source.
+Episode data lives in `infoAnimes.json`. To add newly aired episodes, run `node scripts/actualizar-datos.mjs one-piece` (or without arguments to update every series). It waits 10 seconds between requests, as animefillerlist.com asks in its robots.txt.
+
+To build the store package, raise `version` in `manifest.json` and run `python scripts/empaquetar.py`. Store texts and images are in `tienda/`.
+
+AnimeNoFiller is an independent project and is not affiliated with Crunchyroll. The scenes in the store images are original illustrations.

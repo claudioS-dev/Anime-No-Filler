@@ -1,34 +1,34 @@
 {
     "manifest_version": 3,
-    "name": "AnimeNoFiller - Crunchyroll",
-    "version": "1.0",
-    "description": "With AnimeNoFiller, you'll never have to wonder again whether an episode is canon or filler.",
+    "default_locale": "en",
+    "name": "__MSG_name__",
+    "short_name": "AnimeNoFiller",
+    "version": "1.2",
+    "description": "__MSG_description__",
     "icons": {
-        "128": "./images/Icons/logo1.png"
+        "16": "images/Icons/icon16.png",
+        "32": "images/Icons/icon32.png",
+        "48": "images/Icons/icon48.png",
+        "128": "images/Icons/icon128.png"
     },
     "action": {
         "default_popup": "popup/popup.html"
     },
     "permissions": [
-        "activeTab", 
-        "scripting", 
         "storage"
     ],
     "background": {
         "service_worker": "background/service-worker.js",
-        "type": "module",
-        "matches": ["*://*.crunchyroll.com/*", "*://*.animeflv.net/*", "*://*.9animetv.to/*", "*://animevision.masterstreet.cl/*", "*://localhost/*"]
+        "type": "module"
     },
     "content_scripts": [
         {
-            "js": ["content.js"],
-            "matches": ["*://*.crunchyroll.com/*", "*://*.animeflv.net/*", "*://*.9animetv.to/*", "*://animevision.masterstreet.cl/*", "*://localhost/*"]
-        }
-    ],
-    "web_accessible_resources": [
-        {
-            "resources": ["infoAnimes.json", "background/animeDataFunctions.js"],
-            "matches": ["<all_urls>"]
+            "js": [
+                "content.js"
+            ],
+            "matches": [
+                "*://*.crunchyroll.com/*"
+            ]
         }
     ]
 }

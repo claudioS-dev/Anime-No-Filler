@@ -1,35 +1,34 @@
 import {
     fetchData,
-    getAnimeObjectByName,
-    getEpisodeInfo,
+    getAnimeObject,
+    getAbsoluteEpisode,
+    summarize,
 } from "./animeDataFunctions.js"
-
-
-// carga el array de animes
-let animeObjectsArray;
-fetchData().then((data) => {
-    animeObjectsArray = data;
-});
-
+import { textos } from "./textos.js"
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    switch (message.action) {
-        case 'processInfo':
-            processInfo(message, sendResponse);
-            return true;
-
-        default:
-            console.warn('Mensaje no reconocido:', message);
+    if (message.action !== 'processInfo') {
+        console.warn('Mensaje no reconocido:', message);
+        return;
     }
+
+    // Siempre hay que responder: si no, el content script queda esperando para siempre.
+    processInfo(message)
+        .then(sendResponse)
+        .catch((error) => {
+            console.error('Error al procesar la información:', error);
+            sendResponse(null);
+        });
+    return true;
 });
 
-async function processInfo({ animeName, episode }, sendResponse) {
-    try {
-        const animeObject = getAnimeObjectByName(animeName, animeObjectsArray);
-        const episodeInfo = getEpisodeInfo(animeObject, episode);
-        const infoResponse = { ...episodeInfo, animeName,imgURL:animeObject.img };
-        sendResponse(infoResponse);
-    } catch (error) {
-        console.error('Error al procesar la información:', error);
+// Devuelve null cuando no hay datos confiables del anime o del episodio.
+async function processInfo({ animeName, slug, episode, airDate }) {
+    const animeObject = getAnimeObject({ animeName, slug }, await fetchData());
+    if (!animeObject) {
+        return null;
     }
+    const absoluteEpisode = getAbsoluteEpisode(animeObject, episode, airDate);
+    const { category, note } = summarize(animeObject, episode, absoluteEpisode);
+    return category && { category, title: textos[category], note };
 }

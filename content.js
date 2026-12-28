@@ -1,267 +1,152 @@
-POSITION = {
-    LEFT: "left",
-    RIGHT: "right",
-}
+const CHECK_INTERVAL_MS = 1000;
+// Tiempo que se espera a que Crunchyroll actualice los metadatos al cambiar de episodio.
+const METADATA_MAX_ATTEMPTS = 5;
+const VERDICT_NAME = "animeNoFiller";
 
+const NEXT_EPISODE = '[data-t="next-episode"] a[href*="/watch/"]';
 
-function getAnimeInfo(episode, animeName) {
-  return new Promise((resolve) => {
-    chrome.runtime.sendMessage(
-      { action: "processInfo", episode, animeName },
-      (response) => {
-        resolve(response);
+const text = (selector) => document.querySelector(selector)?.textContent.trim();
+
+function getMetadata(watchID) {
+  for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      const data = JSON.parse(script.textContent);
+      if (data["@type"] === "TVEpisode" && data["@id"]?.includes(`/watch/${watchID}`)) {
+        return data;
       }
-    );
-  });
+    } catch {
+      // Un bloque mal formado no impide leer los demás.
+    }
+  }
+  return null;
 }
 
-function getElementInDOM(nameElement) {
-  return new Promise(async (resolve) => {
-    let element = document.querySelector(nameElement);
+// Devuelve null mientras la página no esté lista.
+function readEpisode(attempt) {
+  const watchID = location.pathname.match(/\/watch\/([^/]+)/)?.[1];
+  const seriesLink = document.querySelector('[data-t="show-title-link"]');
+  if (!watchID || !seriesLink) {
+    return null;
+  }
 
-    while (!element) {
-      await new Promise((resolve) => setTimeout(resolve, 1000)); // pausa la ejecución por 1seg
-      element = document.querySelector(nameElement);
+  // Crunchyroll navega sin recargar: hasta que los metadatos correspondan a esta URL,
+  // el título puede ser todavía el del episodio anterior.
+  const metadata = getMetadata(watchID);
+  if (!metadata && attempt < METADATA_MAX_ATTEMPTS) {
+    return null;
+  }
+
+  // "E12 - Título" o "S2 E12 - Título". No sirve cualquier número: los especiales no llevan.
+  const titleNumber = text("h1")?.match(/^(?:S\d+\s*)?E(\d+)\s*[-–—]/)?.[1];
+  return {
+    animeName: seriesLink.textContent.trim(),
+    slug: new URL(seriesLink.href).pathname.split("/").filter(Boolean).pop(),
+    episode: metadata?.episodeNumber ?? (titleNumber ? parseInt(titleNumber) : null),
+    airDate: metadata?.datePublished?.slice(0, 10),
+  };
+}
+
+function removeVerdict() {
+  document.querySelector(`[name="${VERDICT_NAME}"]`)?.remove();
+}
+
+// Una línea de texto con la tipografía del sitio: "Es relleno. La historia sigue en el episodio 144."
+function showVerdict({ category, title, note }) {
+  const heading = document.querySelector("h1");
+  if (!heading || document.querySelector(`[name="${VERDICT_NAME}"]`)) {
+    return;
+  }
+
+  const hasFiller = category === "FILLER" || category === "MIXED";
+  const strong = document.createElement("strong");
+  strong.textContent = `${title}.`;
+  Object.assign(strong.style, { color: hasFiller ? "#ff7d92" : "#f0f2f0", fontWeight: "700" });
+
+  const verdict = document.createElement("span");
+  verdict.setAttribute("name", VERDICT_NAME);
+  verdict.append(strong, ` ${note}`);
+  Object.assign(verdict.style, {
+    display: "block",
+    color: "#b4bab6",
+    fontFamily: "inherit",
+    fontSize: "16px",
+    lineHeight: "1.4",
+    marginBlock: "4px 6px",
+  });
+  heading.before(verdict);
+}
+
+async function skipIfEnabled(current) {
+  const { skipButtonState } = await chrome.storage.local.get("skipButtonState");
+  const nextButton = document.querySelector(NEXT_EPISODE);
+  if (!skipButtonState || !nextButton || location.pathname !== current.path) {
+    return;
+  }
+  current.skipped = true;
+  nextButton.click();
+}
+
+let current = { path: null };
+
+async function checkPage() {
+  if (current.path !== location.pathname) {
+    removeVerdict();
+    current = { path: location.pathname, attempts: 0, checked: false, info: null, skipped: false };
+  }
+  const page = current;
+
+  if (!page.checked) {
+    const episode = readEpisode(page.attempts++);
+    if (!episode?.animeName || !episode.episode) {
+      return;
     }
 
-    resolve(element);
-  });
-}
-
-function titleIncludeInformation(titleText) {
-  return (
-    titleText.includes("CANON") ||
-    titleText.includes("FILLER") ||
-    titleText.includes("MIXED") ||
-    titleText.includes("ANIME CANON")
-  );
-}
-
-function setTitle(titleElement, category, color,side) {
-  if (document.querySelector('[name="spanTAG"]')) {
-    return;
-  }
-  const spanElement = document.createElement("span");
-  const categoryFormatted = category.replace("_", " ");
-  spanElement.innerText = " " + categoryFormatted;
-  spanElement.style.backgroundColor = color;
-  spanElement.style.padding = "6px";
-  spanElement.style.marginBottom = "20px";
-  spanElement.style.marginInline = "10px";
-  spanElement.style.borderRadius = "6px";
-  spanElement.style.textAlign = "center";
-  spanElement.style.color = "white";
-  spanElement.style.fontFamily = "Arial";
-  spanElement.style.fontSize = "12px";
-  spanElement.style.display = "inline-block";
-  spanElement.setAttribute("name", "spanTAG");
-  if (side == POSITION.LEFT) {
-      titleElement.parentNode.insertBefore(spanElement, titleElement);
-  }else if (side == POSITION.RIGHT){
-      titleElement.parentNode.appendChild(spanElement);
-  }
-}
-
-function getEpisodeNumber(title) {
-  const match = title.match(/\d+/);
-  return match ? parseInt(match[0]) : null;
-}
-
-function getNextEpisodeID(siteElementsID, site) {
-  return siteElementsID[site]?.nextEpisodeID || null;
-}
-function getSide(siteElementsID, site) {
-    return siteElementsID[site]?.side || null;
-}
-
-function skipEpisode(currentEpisode, siteElementsID, site) {
-  const nextEpisodeID = getNextEpisodeID(siteElementsID, site);
-  const nextButton = document.querySelector(nextEpisodeID);
-  if (site != "www.crunchyroll.com") {
-    nextButton.click();
-    return;
-  }
-  const episodeNumberButton = getEpisodeNumber(nextButton.title);
-  if (episodeNumberButton > currentEpisode) {
-    nextButton.click();
-  }
-}
-
-function getStoredState(keyName) {
-  return new Promise((resolve) => {
-    chrome.storage.local.get(keyName, function (result) {
-      const storedState = result[keyName];
-      if (!storedState) {
-        resolve(null);
-      }
-      resolve(storedState);
-    });
-  });
-}
-
-function getTitleID(siteElementsID, site) {
-  return siteElementsID[site]?.titleID || null;
-}
-
-function getSubTitleID(siteElementsID, site) {
-  return siteElementsID[site]?.subTitleID || null;
-}
-function getPlaceSpanID(siteElementsID, site) {
-    return siteElementsID[site]?.placeSpan || null;
-}
-function getNameAndEpisode(titleComponent, subTitleComponent, site) {
-  let animeName, animeEpisode;
-  switch (site) {
-    case "www.crunchyroll.com":
-      animeEpisode = getEpisodeNumber(titleComponent.textContent);
-      animeName = subTitleComponent.textContent;
-      break;
-    case "www3.animeflv.net":
-      animeEpisode = getEpisodeNumber(subTitleComponent.textContent);
-      animeName = titleComponent.textContent.match(/(.+?) Episodio/)[1];
-      break;
-    case "9animetv.to":
-      animeEpisode =
-        titleComponent.querySelector("#cm-episode-number").textContent;
-      animeName = subTitleComponent.textContent;
-      break;
-    case "animevision.masterstreet.cl":
-      animeName = titleComponent.textContent.split("-")[0].trim();
-      animeEpisode = subTitleComponent.textContent.match(/(\d+)/)[1];
-      break;
-    default:
+    const info = await chrome.runtime.sendMessage({ action: "processInfo", ...episode });
+    if (location.pathname !== page.path) {
       return;
-  }
-  animeName = animeName.toLowerCase();
-  animeEpisode = parseInt(animeEpisode);
-  return { animeEpisode, animeName };
-}
+    }
+    page.checked = true;
+    page.info = info;
 
-function removeSpanTAG() {
-  const spanTAG = document.querySelector('[name="spanTAG"]');
-  if (spanTAG) {
-    spanTAG.remove();
-  }
-}
-
-function skipMinute(time) {
-  let player = document.getElementById("player0");
-  player.currentTime = time;
-}
-
-function setCacheData(dataName, dataSave) {
-  const dataToSave = { [dataName]: dataSave };
-  chrome.storage.local.set(dataToSave);
-}
-
-async function main(siteElementsID) {
-  const site = window.location.hostname;
-
-  const titleID = getTitleID(siteElementsID, site);
-  const subTitleID = getSubTitleID(siteElementsID, site);
-  const placeSpanId = getPlaceSpanID(siteElementsID, site);
-
-  const titleComponent = await getElementInDOM(titleID);
-  const subTitleComponent = await getElementInDOM(subTitleID);
-  const placeSpan = await getElementInDOM(placeSpanId);
-  const side = getSide(siteElementsID, site);
-  const { animeEpisode, animeName } = getNameAndEpisode(
-    titleComponent,
-    subTitleComponent,
-    site
-  );
-
-  const oldAnimeEpisode = await getStoredState("animeEpisode");
-  if (oldAnimeEpisode && oldAnimeEpisode != animeEpisode) {
-    removeSpanTAG();
+    const imgURL = document.querySelector('meta[property="og:image"]')?.content;
+    await chrome.storage.local.set({ currentEpisode: { ...episode, imgURL } });
   }
 
-  //const startTime = performance.now();
-  const { category: nextCategory } = await getAnimeInfo(
-    animeEpisode + 1,
-    animeName
-  );
-  const { category, color, imgURL } = await getAnimeInfo(
-    animeEpisode,
-    animeName
-  );
-  //const {preCategory, preColor } = await getAnimeInfo(animeEpisode-1, animeName)
-
-  //const endTime = performance.now();
-  //console.log("Time to get anime info:", endTime - startTime);
-  setCacheData("animeName", animeName);
-  setCacheData("animeEpisode", animeEpisode);
-  setCacheData("animeImgURL", imgURL);
-
-  if (category && color) {
-    setTitle(placeSpan, category.category, color,side);
+  if (!page.info || location.pathname !== page.path) {
+    return;
   }
+  // Se revisa siempre, porque el sitio puede redibujar el título y borrar la línea.
+  showVerdict(page.info);
 
-  const buttonStatus = await getStoredState("skipButtonState");
+  if (page.info.category === "FILLER" && !page.skipped) {
+    await skipIfEnabled(page);
+  }
+}
 
-  if (!buttonStatus) {
+function init() {
+  if (location.hostname !== "www.crunchyroll.com") {
     return;
   }
 
-  if (category.idCategory != "FILLER") {
-    return;
-  }
-
-  //intervalId = setInterval(skipEpisode, 2000);
-  skipEpisode(animeEpisode, siteElementsID, site);
-  if (nextCategory.idCategory != "FILLER" && site == "www.crunchyroll.com") {
-    window.location.reload();
-    console.log("reload");
-  }
-
-  console.log("preCategory", preCategory);
-  console.log(typeof animeEpisode);
-
-  /* const startAnime = 800;
-    const reproductor = await getElementInDOM('#player0');
-    const currentMinute = reproductor.currentTime;
-    console.log("test", currentMinute)
-    if (currentMinute < startAnime){
-        skipMinute(startAnime)
-     }*/
-}
-
-async function init() {
-  try {
-    const siteElementsID = {
-      "www.crunchyroll.com": {
-        titleID: "h1",
-        subTitleID: "h4.text--gq6o-",
-        nextEpisodeID: "a.playable-card-mini-static__link--UOJQm",
-        placeSpan: "h1",
-        side: POSITION.LEFT,
-      },
-      "www3.animeflv.net": {
-        titleID: "h1.Title",
-        subTitleID: "h2.SubTitle",
-        nextEpisodeID: "a.CapNvNx.fa-chevron-right",
-        placeSpan: "h1.Title",
-        side: POSITION.LEFT,
-      },
-      "9animetv.to": {
-        titleID: 'a.btn.btn-sm.btn-comment-tab[data-type="episode"]',
-        subTitleID: "h2.film-name",
-        nextEpisodeID: "a.btn.btn-sm.btn-next",
-        placeSpan: "li.breadcrumb-item:last-child",
-        side: POSITION.RIGHT,
-      },
-      "animevision.masterstreet.cl": {
-        titleID: "h1.lang-name",
-        subTitleID: "h4.episodes-display",
-        nextEpisodeID: "button.next-button",
-        placeSpan: "h1.lang-name",
-        side: POSITION.LEFT,
-      },
-    };
-    intervalId = setInterval(() => main(siteElementsID), 1000);
-  } catch (error) {
-    console.error("Error in main:", error);
-  }
+  let busy = false;
+  const interval = setInterval(async () => {
+    // Al actualizar o desactivar la extensión, este script queda huérfano en la pestaña.
+    if (!chrome.runtime?.id) {
+      clearInterval(interval);
+      return;
+    }
+    if (busy) {
+      return;
+    }
+    busy = true;
+    try {
+      await checkPage();
+    } catch (error) {
+      console.error("AnimeNoFiller:", error);
+    } finally {
+      busy = false;
+    }
+  }, CHECK_INTERVAL_MS);
 }
 
 init();
